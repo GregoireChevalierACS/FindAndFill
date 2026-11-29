@@ -1,7 +1,7 @@
 import { centimes, type CelluleARemplir } from '@findandfill/domain';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { ouvreurGabaritXlsx, ouvrirGabaritXlsx } from './gabarit-xlsx.js';
+import { contenuDe, ouvreurGabaritXlsx, ouvrirGabaritXlsx } from './gabarit-xlsx.js';
 
 const RELS = `<Relationships xmlns="r">
 <Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/>
@@ -211,6 +211,61 @@ describe('ouvrirGabaritXlsx — écriture', () => {
     await expect(gabarit.ecrire([minuscule])).rejects.toThrow(
       /^Valeur non inscriptible : 1(\.0+1)?e-7$/,
     );
+  });
+});
+
+describe('ouvrirGabaritXlsx — écriture d’un formulaire', () => {
+  it('écrit textes, nombres, montants et dates, en gardant le style de chaque cellule', async () => {
+    const sortie = await (
+      await ouvrirGabaritXlsx(await archive(PARTIES))
+    ).ecrireDesValeurs([
+      {
+        onglet: 'CA & marge',
+        adresse: 'D3',
+        valeur: { nature: 'texte', texte: 'Vase <8 L> & "joint"' },
+      },
+      { onglet: 'CA & marge', adresse: 'B3', valeur: { nature: 'nombre', nombre: 2.5 } },
+      {
+        onglet: 'CA & marge',
+        adresse: 'C3',
+        valeur: { nature: 'montant', montant: centimes(123450) },
+      },
+      { onglet: 'CA & marge', adresse: 'E3', valeur: { nature: 'date', date: '2027-02-07' } },
+      {
+        onglet: 'CA & marge',
+        adresse: 'F3',
+        valeur: { nature: 'texte', texte: '  deux  espaces ' },
+      },
+    ]);
+    const xml = (await partie(sortie, 'xl/worksheets/sheet1.xml')) ?? '';
+    // Le texte remplace la chaîne partagée de D3, en ligne, et garde son style.
+    expect(xml).toContain(
+      '<c r="D3" s="2" t="inlineStr"><is><t xml:space="preserve">Vase &lt;8 L&gt; &amp; &quot;joint&quot;</t></is></c>',
+    );
+    expect(xml).toContain('<c r="B3" s="1"><v>2.5</v></c>');
+    expect(xml).toContain('<c r="C3" s="7"><v>1234.5</v></c>');
+    expect(xml).toContain('<c r="E3" s="7"><v>46425</v></c>');
+    expect(xml).toContain('<t xml:space="preserve">  deux  espaces </t>');
+    // Relu, le texte écrit est celui donné.
+    const relu = await ouvrirGabaritXlsx(sortie);
+    expect(relu.colonne('CA & marge', 4).get(3)).toBe('Vase <8 L> & "joint"');
+  });
+
+  it('refuse d’écraser une formule', async () => {
+    const gabarit = await ouvrirGabaritXlsx(await archive(PARTIES));
+    await expect(
+      gabarit.ecrireDesValeurs([
+        { onglet: 'CA & marge', adresse: 'C6', valeur: { nature: 'texte', texte: 'x' } },
+      ]),
+    ).rejects.toThrow('La cellule C6 contient une formule');
+  });
+
+  it.each([
+    ['1900-01-01', 2],
+    ['1900-03-01', 61],
+    ['2027-02-07', 46425],
+  ])('donne à la date %s le numéro de série %i d’Excel', (date, serie) => {
+    expect(contenuDe({ nature: 'date', date })).toEqual({ nombre: serie });
   });
 });
 

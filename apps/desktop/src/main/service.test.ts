@@ -35,6 +35,7 @@ const gabarit: GabaritXlsx = {
   colonne: () => new Map(),
   contenu: () => 'vide',
   ecrire: () => Promise.resolve(new Uint8Array([9])),
+  ecrireDesValeurs: () => Promise.reject(new Error('pas de formulaire dans l’application')),
 };
 
 function dependances(surcharges: Partial<DependancesService> = {}) {
