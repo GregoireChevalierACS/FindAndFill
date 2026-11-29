@@ -1,7 +1,12 @@
 import type { FichierEntrant, GabaritOuvert, OuvreurGabarit } from '@findandfill/application';
-import { lireAdresse, type CelluleARemplir } from '@findandfill/domain';
+import {
+  lireAdresse,
+  type CelluleARemplir,
+  type CelluleDeFormulaire,
+  type ValeurEcrite,
+} from '@findandfill/domain';
 import JSZip from 'jszip';
-import { decoderEntites, elements, lireAttributs, texteDesRuns } from './xml.js';
+import { decoderEntites, elements, encoderEntites, lireAttributs, texteDesRuns } from './xml.js';
 
 /**
  * Gabarit Excel (.xlsx ou .xlsm) lu et écrit en retouchant uniquement le XML des cellules visées.
@@ -110,17 +115,46 @@ function nombreXml(valeur: number): string {
   return texte;
 }
 
-function celluleNombre(reference: string, style: string | null, valeur: number): string {
+/** Ce qu'une cellule reçoit : un nombre (montant, quantité, date en numéro de série) ou un texte. */
+type Contenu = { readonly nombre: number } | { readonly texte: string };
+
+function celluleXml(reference: string, style: string | null, contenu: Contenu): string {
   const attributStyle = style === null ? '' : ` s="${style}"`;
-  return `<c r="${reference}"${attributStyle}><v>${nombreXml(valeur)}</v></c>`;
+  if ('texte' in contenu) {
+    // Texte en ligne : la table des chaînes partagées n'est pas modifiée.
+    return `<c r="${reference}"${attributStyle} t="inlineStr"><is><t xml:space="preserve">${encoderEntites(contenu.texte)}</t></is></c>`;
+  }
+  return `<c r="${reference}"${attributStyle}><v>${nombreXml(contenu.nombre)}</v></c>`;
 }
 
-function ecrireDansFeuille(xml: string, feuille: FeuilleXml, valeurs: Map<string, number>): string {
-  const parLigne = new Map<number, Map<number, { reference: string; valeur: number }>>();
+const UN_JOUR = 86_400_000;
+/** Origine des numéros de série des dates d'Excel (calendrier 1900, bogue de 1900 compris). */
+const ORIGINE_EXCEL = Date.UTC(1899, 11, 30);
+
+/** Une valeur de formulaire telle qu'Excel la stocke : les dates en numéro de série. */
+export function contenuDe(valeur: ValeurEcrite): Contenu {
+  switch (valeur.nature) {
+    case 'texte':
+      return { texte: valeur.texte };
+    case 'nombre':
+      return { nombre: valeur.nombre };
+    case 'montant':
+      return { nombre: valeur.montant / 100 };
+    case 'date':
+      return { nombre: (Date.parse(`${valeur.date}T00:00:00Z`) - ORIGINE_EXCEL) / UN_JOUR };
+  }
+}
+
+function ecrireDansFeuille(
+  xml: string,
+  feuille: FeuilleXml,
+  valeurs: Map<string, Contenu>,
+): string {
+  const parLigne = new Map<number, Map<number, { reference: string; valeur: Contenu }>>();
   for (const [reference, valeur] of valeurs) {
     const { ligne, colonne } = lireAdresse(reference);
     const cellules =
-      parLigne.get(ligne) ?? new Map<number, { reference: string; valeur: number }>();
+      parLigne.get(ligne) ?? new Map<number, { reference: string; valeur: Contenu }>();
     cellules.set(colonne, { reference, valeur });
     parLigne.set(ligne, cellules);
   }
@@ -143,7 +177,7 @@ function ecrireDansFeuille(xml: string, feuille: FeuilleXml, valeurs: Map<string
         throw new Error(`La cellule ${reference} contient une formule : écriture refusée.`);
       }
       const style = actuelle?.attributs.get('s') ?? styleParDefaut(xml, existante, colonne);
-      cellules.set(colonne, celluleNombre(reference, style, valeur));
+      cellules.set(colonne, celluleXml(reference, style, valeur));
     }
     // L'attribut « spans » est une indication d'optimisation : on le retire des lignes modifiées.
     const attributs = (existante?.attributsBruts ?? ` r="${numero}"`).replace(
@@ -188,6 +222,10 @@ export interface CelluleGrille {
 export interface GabaritXlsx extends GabaritOuvert {
   /** Les premières lignes et colonnes d'un onglet, à partir de A1. Vide pour un onglet inconnu. */
   grille(onglet: string, lignes: number, colonnes: number): CelluleGrille[][];
+  /** Écrit les valeurs d'un formulaire (textes, nombres, montants, dates) ; seules ces cellules changent. */
+  ecrireDesValeurs(
+    cellules: readonly Pick<CelluleDeFormulaire, 'onglet' | 'adresse' | 'valeur'>[],
+  ): Promise<Uint8Array>;
 }
 
 function celluleGrille(cellule: CelluleXml | undefined, chaines: readonly string[]): CelluleGrille {
@@ -243,6 +281,27 @@ export async function ouvrirGabaritXlsx(octets: Uint8Array): Promise<GabaritXlsx
       ?.cellules.find((c) => c.colonne === colonne);
   };
 
+  async function ecrireLesContenus(
+    cellules: readonly { onglet: string; adresse: string; contenu: Contenu }[],
+  ): Promise<Uint8Array> {
+    const copie = await JSZip.loadAsync(octets);
+    const parOnglet = new Map<string, Map<string, Contenu>>();
+    for (const { onglet, adresse, contenu } of cellules) {
+      const valeurs = parOnglet.get(onglet) ?? new Map<string, Contenu>();
+      valeurs.set(adresse, contenu);
+      parOnglet.set(onglet, valeurs);
+    }
+    for (const [onglet, valeurs] of parOnglet) {
+      const feuille = feuilles.get(onglet);
+      if (feuille === undefined) {
+        throw new Error(`Onglet introuvable dans le gabarit : « ${onglet} ».`);
+      }
+      copie.file(feuille.chemin, ecrireDansFeuille(textes.get(onglet) ?? '', feuille, valeurs));
+    }
+    copie.file('xl/workbook.xml', forcerRecalcul(classeurXml));
+    return copie.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  }
+
   return {
     onglets: () => [...chemins.keys()],
     colonne(onglet, colonne) {
@@ -272,24 +331,22 @@ export async function ouvrirGabaritXlsx(octets: Uint8Array): Promise<GabaritXlsx
         );
       });
     },
-    async ecrire(cellules: readonly CelluleARemplir[]): Promise<Uint8Array> {
-      const copie = await JSZip.loadAsync(octets);
-      const parOnglet = new Map<string, Map<string, number>>();
-      for (const { onglet, adresse, valeur } of cellules) {
-        const valeurs = parOnglet.get(onglet) ?? new Map<string, number>();
-        valeurs.set(adresse, valeur / 100);
-        parOnglet.set(onglet, valeurs);
-      }
-      for (const [onglet, valeurs] of parOnglet) {
-        const feuille = feuilles.get(onglet);
-        if (feuille === undefined) {
-          throw new Error(`Onglet introuvable dans le gabarit : « ${onglet} ».`);
-        }
-        copie.file(feuille.chemin, ecrireDansFeuille(textes.get(onglet) ?? '', feuille, valeurs));
-      }
-      copie.file('xl/workbook.xml', forcerRecalcul(classeurXml));
-      return copie.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
-    },
+    ecrire: (cellules: readonly CelluleARemplir[]) =>
+      ecrireLesContenus(
+        cellules.map(({ onglet, adresse, valeur }) => ({
+          onglet,
+          adresse,
+          contenu: { nombre: valeur / 100 },
+        })),
+      ),
+    ecrireDesValeurs: (cellules) =>
+      ecrireLesContenus(
+        cellules.map(({ onglet, adresse, valeur }) => ({
+          onglet,
+          adresse,
+          contenu: contenuDe(valeur),
+        })),
+      ),
   };
 }
 

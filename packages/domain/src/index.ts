@@ -58,3 +58,22 @@ export {
   type TypeDeChampPdf,
   type ZonePdf,
 } from './lecture-pdf.js';
+export {
+  lireValeur,
+  remplirFormulaire,
+  type CelluleDeFormulaire,
+  type ChampDeFormulaire,
+  type CibleDeCellule,
+  type ErreurDeFormulaire,
+  type FiltreDeFormulaire,
+  type ModeleDeFormulaire,
+  type ProvenanceDeFormulaire,
+  type ResultatFormulaire,
+  type TableauDeFormulaire,
+  type TypeDeValeur,
+  type ValeurEcrite,
+} from './formulaire.js';
+export {
+  verifierModeleDeFormulaire,
+  type ProblemeDeFormulaire,
+} from './verification-formulaire.js';

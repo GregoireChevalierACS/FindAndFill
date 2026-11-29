@@ -130,6 +130,14 @@ Commencée avant la phase 4, pour [relaisMetier](https://github.com/GregoireChev
 - PDF scannés : OCR (Tesseract.js), puis extraction par zones comme pour les PDF texte.
 - **Terminée quand** : taux d'extraction correcte mesuré sur un jeu de 50 pièces anonymisées ≥ seuil fixé avec le pilote.
 
+### Formulaires
+
+Contribués pour [relaisMetier](https://github.com/GregoireChevalierACS/relaisMetier), qui remplit ses bons de commande fournisseurs à partir de l'export des devis signés.
+
+- [x] Domaine : `remplirFormulaire`, voisin du remplissage mensuel, qui additionne des montants ; un formulaire **recopie**. Des **paramètres** donnés à chaque remplissage (n° de commande, devis, fournisseur), un **champ** lu dans l'unique ligne retenue par ses filtres (ni zéro, ni plusieurs), et des **tableaux** : les lignes retenues recopiées dans des lignes consécutives du gabarit, sans jamais dépasser la dernière (un bon tronqué serait pire qu'un bon refusé). Valeurs en texte, nombre, montant ou date ; un filtre compare une valeur fixe ou un paramètre. Mêmes garanties que le remplissage : structure des sources vérifiée, provenance de chaque valeur, aucune formule écrasée, rien de deviné. Vérification du modèle sans fichier (`verifierModeleDeFormulaire`).
+- [x] Adapter : `ecrireDesValeurs` sur le gabarit .xlsx, qui écrit aussi du texte (en ligne, sans toucher aux chaînes partagées) et les dates en numéro de série, le style de chaque cellule conservé. Cas d'usage `preparerFormulaire`, et recette relue par ExcelJS.
+- [ ] Éditeur de formulaire dans l'application de bureau.
+
 ### Phase 6 — Confort et reporting étendu
 
 - Tableaux de bord (CA, marges, trésorerie), multi-dossiers pour cabinets, rôles, mises à jour automatiques, code signé.

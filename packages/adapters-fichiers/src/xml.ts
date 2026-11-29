@@ -33,6 +33,15 @@ export function decoderEntites(texte: string): string {
   });
 }
 
+/** Échappe un texte pour le contenu ou un attribut XML. */
+export function encoderEntites(texte: string): string {
+  return texte
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 /** Concatène le texte des éléments <t> d'un fragment (chaîne simple ou texte enrichi), sans la phonétique. */
 export function texteDesRuns(fragment: string): string {
   const sansPhonetique = fragment.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
