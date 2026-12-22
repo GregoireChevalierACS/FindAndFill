@@ -19,7 +19,7 @@
     "jszip": "^3.10.2"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "tsx": "^4.23.15"
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16"
   }
 }
